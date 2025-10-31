@@ -1,773 +1,690 @@
-import React, { useEffect, useRef, Suspense, useState } from "react";
-import HighlightsShowcase from "./HighlightsShowcase";
-import { motion, useAnimation, useInView } from "framer-motion";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { Sparkles } from "@react-three/drei";
-import * as THREE from "three";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
+"use client";
+import React, { useEffect, useRef, useState } from "react";
+import { motion, AnimatePresence, useScroll, useTransform, useSpring } from "framer-motion";
 import Lenis from "@studio-freight/lenis";
 
+/* =======================
+   Utilidades / Variants
+======================= */
+const revealVariants = {
+  hiddenLeft: { opacity: 0, x: -40, filter: "blur(6px)" },
+  hiddenRight: { opacity: 0, x: 40, filter: "blur(6px)" },
+  hiddenDown: { opacity: 0, y: 40, filter: "blur(6px)" },
+  visible: {
+    opacity: 1, x: 0, y: 0, filter: "blur(0px)",
+    transition: { duration: 0.8, ease: [0.22, 1, 0.36, 1] },
+  },
+};
 
-gsap.registerPlugin(ScrollTrigger);
+const glass = "bg-white/5 border border-white/10 backdrop-blur-md";
 
-// 🌈 Estilos globales (manténlos o transpórtalos a tu CSS global)
-const globalStyles = `
-  :root {
-    --neon-blue: #00bfff;
-    --neon-purple: #7a00ff;
-    --vortex-black: #05050a;
-  }
-  html, body, #root {
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    overflow-x: hidden;
-    background: radial-gradient(circle at 20% 20%, #060013, #0b0615 60%, #000);
-    font-family: "Poppins", sans-serif;
-  }
-  .glow-text {
-    text-shadow: 0 0 20px rgba(0,191,255,0.8), 0 0 30px rgba(122,0,255,0.5);
-  }
-  .glass {
-    background: rgba(255,255,255,0.04);
-    border: 1px solid rgba(255,255,255,0.07);
-    backdrop-filter: blur(10px);
-  }
-  .cursor {
-    position: fixed;
-    pointer-events: none;
-    z-index: 9999;
-    mix-blend-mode: screen;
-    transform: translate(-50%, -50%);
-  }
-  .nav-item::after {
-    content: "";
-    display: block;
-    height: 2px;
-    background: linear-gradient(90deg, var(--neon-blue), var(--neon-purple));
-    width: 0;
-    transition: width 0.3s;
-  }
-  .nav-item:hover::after {
-    width: 100%;
-  }
-
-  /* Pequeños refinamientos para galerías y cards */
-  .card-hover:hover { transform: translateY(-6px); box-shadow: 0 10px 30px rgba(10,10,30,0.6); }
-  .rounded-lg-smooth { border-radius: 18px; }
-`;
-
-/* ---------- 3D scene (rings + sparkles) ---------- */
-function ThreeScene({ mouse }) {
-  const group = useRef();
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime();
-    if (group.current) {
-      group.current.rotation.z += 0.003;
-      group.current.rotation.x = Math.sin(t * 0.2) * 0.12;
-      group.current.rotation.y = (mouse.current.x - 0.5) * 0.6;
-    }
-  });
-
+function Reveal({ children, dir = "down", delay = 0, once = false, className = "" }) {
+  const hidden = dir === "left" ? "hiddenLeft" : dir === "right" ? "hiddenRight" : "hiddenDown";
   return (
-    <group ref={group}>
-      {[...Array(12).keys()].map((i) => {
-        const radius = 1.6 + i * 0.2;
-        const thickness = 0.04 + i * 0.008;
-        const rot = i * 0.28;
-        return (
-          <mesh key={i} rotation={[rot * 0.6, rot, 0]}>
-            <torusGeometry args={[radius, thickness, 16, 80]} />
-            <meshStandardMaterial
-              transparent
-              opacity={0.85 - i * 0.05}
-              emissive={new THREE.Color(i % 2 === 0 ? "#7A00FF" : "#00BFFF")}
-              emissiveIntensity={0.7 + i * 0.03}
-              color={"#05050a"}
-              metalness={0.7}
-              roughness={0.15}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        );
-      })}
-      <Sparkles count={75} size={4} scale={[12, 6, 10]} />
-    </group>
+    <motion.div
+      className={className}
+      variants={revealVariants}
+      initial={hidden}
+      whileInView="visible"
+      viewport={{ once, amount: 0.25 }}
+      transition={{ delay }}
+    >
+      {children}
+    </motion.div>
   );
 }
 
-/* ------------------ MAIN APP ------------------ */
 export default function App() {
-  const mouse = useRef({ x: 0.5, y: 0.5 });
-  const cursorRef = useRef();
-  const logoRef = useRef();
- const scrollContainer = useRef(null);
-  const [loaded, setLoaded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [billing, setBilling] = useState("monthly"); // <-- sin genérico
+  const cursorRef = useRef(null);
+  const lenisRef = useRef(null);
 
-  // inject styles, cursor, preloader timeline
-useEffect(() => {
-  // Estilo global inyectado
-  const style = document.createElement("style");
-  style.innerHTML = globalStyles;
-  document.head.appendChild(style);
-
-  // Seguimiento del mouse
-  const onMove = (e) => {
-    mouse.current.x = e.clientX / window.innerWidth;
-    mouse.current.y = e.clientY / window.innerHeight;
-    if (cursorRef.current) {
-      cursorRef.current.style.left = e.clientX + "px";
-      cursorRef.current.style.top = e.clientY + "px";
-    }
-  };
-  window.addEventListener("mousemove", onMove);
-
-  // Preloader animación con GSAP
-  setLoaded(false);
-  gsap.registerPlugin(ScrollTrigger);
-
-  // Eliminamos las partículas flotantes y la estela luminosa del logo
-  // Y también eliminamos el fondo pulsante
-
-  // Creamos una animación de preloader
-  const preloader = gsap.timeline({ defaults: { ease: "power3.out" } });
-
-  preloader
-    .set(".preloader", { opacity: 1, pointerEvents: "all" }) // Aseguramos que el preloader sea visible
-    .fromTo(
-      ".preloader-logo",
-      { opacity: 0, scale: 0.6, rotateY: 25, filter: "blur(12px)" }, // Estado inicial del logo
-      {
-        opacity: 1,
-        scale: 1.1,
-        rotateY: 0,
-        filter: "blur(0px)",
-        duration: 2,
-        ease: "expo.out", // Efecto de rebote suave
-      }
-    )
-    .to(
-      ".preloader-logo",
-      {
-        scale: 1.15,
-        duration: 1.2,
-        yoyo: true, // Efecto de rebote
-        repeat: 1, // Lo repite una vez
-        ease: "sine.inOut",
-      },
-      "-=1"
-    )
-    .to(".preloader", {
-      opacity: 0, // Fondo del preloader se desvanece
-      duration: 1.5,
-      ease: "power2.inOut",
-    })
-    // Aparece el contenido principal
-    .to(
-      ".main-content",
-      {
-        opacity: 1,
-        duration: 1.6,
-        ease: "power2.out",
-        onStart: () => setLoaded(true),
-      },
-      "-=0.8"
-    );
-
-  // Animación para el contenido principal después del preloader
-  gsap.from(".main-content", {
-    opacity: 0,
-    y: 50, // Mueve el contenido desde abajo
-    duration: 1.2,
-    ease: "power2.out",
-  });
-
-  // Limpiamos el estilo global y el evento
-  return () => {
-    window.removeEventListener("mousemove", onMove); // Limpiamos el event listener
-    if (style.parentNode) style.parentNode.removeChild(style); // Eliminamos los estilos inyectados
-  };
-}, []);
-
-
-
-  // smooth scroll + reveal after load
-useEffect(() => {
-  if (!loaded) return;
-
-  const lenis = new Lenis({
-    duration: 1.2,
-    smoothWheel: true,
-    smoothTouch: false,
-    wheelMultiplier: 1.3,
-  });
-
-  function raf(time) {
-    lenis.raf(time);
-    ScrollTrigger.update();
-    requestAnimationFrame(raf);
-  }
-  requestAnimationFrame(raf);
-
-  // Configura GSAP con Lenis
-  ScrollTrigger.scrollerProxy(document.body, {
-    scrollTop(value) {
-      if (arguments.length) {
-        lenis.scrollTo(value);
-      }
-      return lenis.scroll;
-    },
-    getBoundingClientRect() {
-      return {
-        top: 0,
-        left: 0,
-        width: window.innerWidth,
-        height: window.innerHeight,
-      };
-    },
-  });
-
-  ScrollTrigger.addEventListener("refresh", () => ScrollTrigger.update());
-  ScrollTrigger.refresh();
-
-  return () => {
-    lenis.destroy();
-    ScrollTrigger.getAll().forEach((t) => t.kill());
-  };
-}, [loaded]);
-
-
-
+  // Scroll suave global
   useEffect(() => {
-    const favicon = document.createElement("link");
-    favicon.rel = "icon";
-    favicon.type = "image/png";
-    favicon.href = "/favicon.png"; // ubicado en public/logo.png
-    document.head.appendChild(favicon);
-
-    return () => {
-      document.head.removeChild(favicon);
-    };
+    const lenis = new Lenis({ duration: 1.1, smoothWheel: true, smoothTouch: true });
+    lenisRef.current = lenis;
+    let raf;
+    const loop = (t) => { lenis.raf(t); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
   }, []);
-
-  // tiny logo rotation
+  
+  // Bloquear scroll al abrir menú móvil
   useEffect(() => {
-    if (logoRef.current) {
-      gsap.to(logoRef.current, { rotation: 360, duration: 30, repeat: -1, ease: "none" });
-    }
-  }, []);
+    if (typeof document !== "undefined") document.body.style.overflow = menuOpen ? "hidden" : "";
+  }, [menuOpen]);
 
-// 🎠 Scroll horizontal (desktop) + swipe táctil (mobile mejorado)
-useEffect(() => {
-  if (!loaded) return;
-  const container = scrollContainer.current;
-  if (!container) return;
+  // Parallax hero
+  const heroRef = useRef(null);
+  const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
+  const heroY = useTransform(scrollYProgress, [0, 1], [0, -120]);
+  const heroOpacity = useTransform(scrollYProgress, [0, 1], [1, 0.45]);
 
-  gsap.registerPlugin(ScrollTrigger);
-  let mm = gsap.matchMedia();
+  // Data
+const benefits = [
+  { t: "Calidad superior", d: "Full HD y 4K disponibles.", i: "📺" },
+  { t: "Multi-plataforma", d: "TV Box, Android, iOS, Smart TV.", i: "📱" },
+  { t: "Streaming incluido", d: "Acceso a contenidos premium.", i: "🎬" },
+];
 
-  // 💻 DESKTOP → scroll horizontal con pin suave
-  mm.add("(min-width: 1024px)", () => {
-    const totalScroll = container.scrollWidth - window.innerWidth;
+const plans = [
+  {
+    name: "Evofuse 4K",
+    price: 25000,
+    features: ["+3000 canales", "Eventos HD, Deportes Premium y Mas", "Soporte WhatsApp"],
+  },
+  {
+    name: "Fuse 4K",
+    price: 25000,
+    features: ["+3000 canales", "Eventos HD, Deportes Premium y Mas", "Soporte WhatsApp"],
+    highlight: true,
+  },
+  {
+    name: "Mundo",
+    price: 22000,
+    features: ["+3000 canales", "Deportes Premium y Mas", "Soporte WhatsApp"],
+  },
+];
 
-    gsap.to(container, {
-      x: -totalScroll,
-      ease: "none",
-      scrollTrigger: {
-        trigger: "#galeria",
-        start: "top top",
-        end: `+=${totalScroll}`,
-        scrub: 2,
-        pin: true,
-        anticipatePin: 1,
-        invalidateOnRefresh: true,
-      },
-    });
-  });
-
-  // 📱 MOBILE → scroll táctil horizontal real
-  mm.add("(max-width: 1023px)", () => {
-    // 💧 Limpieza completa de estilos GSAP
-    gsap.set(container, { clearProps: "all" });
-    ScrollTrigger.getAll().forEach((t) => t.kill());
-
-    // 🧭 Configuración del scroll horizontal real
-    container.style.overflowX = "auto";
-    container.style.overflowY = "hidden";
-    container.style.scrollBehavior = "smooth";
-    container.style.scrollSnapType = "x mandatory";
-    container.style.webkitOverflowScrolling = "touch";
-
-    // 💫 Scroll con arrastre suave (inercia)
-    let isDragging = false;
-    let startX = 0;
-    let scrollLeft = 0;
-    let velocity = 0;
-    let momentumID;
-
-    const stopMomentum = () => cancelAnimationFrame(momentumID);
-
-    const startMomentum = () => {
-      const step = () => {
-        container.scrollLeft += velocity;
-        velocity *= 0.95; // desaceleración progresiva
-        if (Math.abs(velocity) > 0.3) momentumID = requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    };
-
-    const onTouchStart = (e) => {
-      isDragging = true;
-      stopMomentum();
-      startX = e.touches[0].pageX;
-      scrollLeft = container.scrollLeft;
-    };
-
-    const onTouchMove = (e) => {
-      if (!isDragging) return;
-      const x = e.touches[0].pageX;
-      const walk = (startX - x);
-      container.scrollLeft = scrollLeft + walk;
-      velocity = walk - velocity * 0.2;
-    };
-
-    const onTouchEnd = () => {
-      isDragging = false;
-      startMomentum();
-    };
-
-    container.addEventListener("touchstart", onTouchStart);
-    container.addEventListener("touchmove", onTouchMove);
-    container.addEventListener("touchend", onTouchEnd);
-
-    return () => {
-      container.removeEventListener("touchstart", onTouchStart);
-      container.removeEventListener("touchmove", onTouchMove);
-      container.removeEventListener("touchend", onTouchEnd);
-    };
-  });
-
-  return () => mm.revert();
-}, [loaded]);
+const faqs = [
+  { q: "¿Cómo se instala?", a: "Te guiamos paso a paso por WhatsApp." },
+  { q: "¿Puedo cancelar?", a: "Sí, sin contratos ni permanencia." },
+  { q: "¿Qué calidad ofrecen?", a: "Hasta 4K según el contenido." },
+  {
+    q: "¿El servicio tiene caídas o problemas de rendimiento?",
+    a: "En ocasiones aisladas puede que algún canal no se vea correctamente o que el sistema presente un rendimiento más lento de lo habitual. Sin embargo, contamos con soporte técnico 24/7 para que puedas avisarnos y resolver cualquier inconveniente lo más rápido posible.",
+  },
+];
 
 
   return (
-    <div className="min-h-screen text-white overflow-x-hidden relative">
-      {/* Custom cursor */}
+    <main className="bg-[#070812] text-white font-[Poppins,sans-serif] overflow-x-hidden relative">
+      {/* Cursor */}
       <div
         ref={cursorRef}
-        className="cursor w-[30px] h-[30px] rounded-full"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(0,191,255,0.7), rgba(122,0,255,0.25) 60%, transparent)",
-          zIndex: 9999,
-        }}
+        aria-hidden
+        className="fixed z-[60] w-10 h-10 rounded-full pointer-events-none mix-blend-screen bg-[radial-gradient(circle_at_30%_30%,rgba(12, 12, 12, 0.8),rgba(0,191,255,.35)_55%,transparent_70%)] blur-[1px] transition-transform duration-150"
       />
 
-      {/* Preloader (mantén como lo tenías) */}
-      {!loaded && (
-        <div className="preloader fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-b from-black via-[#0a0013] to-[#05050a] text-center">
-          <img
-            src="/logo.png"
-            alt="logo"
-            className="preloader-logo w-56 h-56 mb-8 drop-shadow-[0_0_25px_rgba(122,0,255,0.8)]"
-          />
-          <h2 className="preloader-text text-3xl md:text-4xl font-extrabold glow-text tracking-[0.3em] text-white">
-
-          </h2>
-        </div>
-      )}
-
-      
-{/* ✅ HEADER CENTRADO Y CON MENÚ MÓVIL ANIMADO */}
-{loaded && (
-  <header className="fixed top-0 left-0 w-full z-50 bg-[#0b0615]/70 backdrop-blur-lg border-b border-white/10">
-    <div className="max-w-6xl mx-auto flex items-center justify-center px-6 py-3 gap-12 relative">
-      
-      {/* 🔹 Left menu */}
-      <ul className="hidden md:flex items-center gap-8 text-sm uppercase font-semibold tracking-wide">
-        {["Esports", "Noticias"].map((item) => (
-          <li key={item} className="nav-item cursor-pointer hover:text-cyan-300 transition">
-            {item}
-          </li>
-        ))}
-      </ul>
-
-      {/* 🌀 Logo */}
-      <div className="flex items-center justify-center">
-        <img
-          src="/logohear.png"
-          alt="logo"
-          className="w-28 h-28 object-contain drop-shadow-[0_0_25px_rgba(122,0,255,0.6)]"
-        />
-      </div>
-
-      {/* 🔹 Right menu */}
-      <ul className="hidden md:flex items-center gap-8 text-sm uppercase font-semibold tracking-wide">
-        {["Club", "Studios", "Tienda"].map((item) => (
-          <li key={item} className="nav-item cursor-pointer hover:text-cyan-300 transition">
-            {item}
-          </li>
-        ))}
-      </ul>
-
-      {/* 🍔 Hamburguesa (móviles) */}
-      <button
-        className="md:hidden absolute right-6 flex flex-col justify-between w-8 h-6 group z-[60]"
-        onClick={() => setMenuOpen((prev) => !prev)}
+{/* NAVBAR */}
+<nav className="fixed inset-x-0 top-0 z-50 bg-[#080A12] border-b border-white/10 shadow-[0_0_15px_rgba(0,0,0,0.4)]">
+  <div className="mx-auto max-w-7xl px-4 sm:px-6">
+    <div className="flex h-16 items-center justify-between">
+      {/* LOGO */}
+      <a
+        href="#inicio"
+        className="flex items-center gap-3 font-bold text-base sm:text-lg select-none"
       >
-        <span className={`block h-[2px] bg-cyan-300 rounded transition-all duration-300 ${menuOpen ? "rotate-45 translate-y-[10px]" : ""}`} />
-        <span className={`block h-[2px] bg-cyan-300 rounded transition-all duration-300 ${menuOpen ? "opacity-0" : ""}`} />
-        <span className={`block h-[2px] bg-cyan-300 rounded transition-all duration-300 ${menuOpen ? "-rotate-45 -translate-y-[10px]" : ""}`} />
+        <span className="relative inline-block">
+          <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#FF2ED1] to-[#00BFFF] block shadow-[0_0_12px_rgba(0,191,255,.4)]" />
+          <span className="absolute inset-0 rounded-lg blur-md opacity-60 bg-gradient-to-br from-[#FF2ED1] to-[#00BFFF]" />
+        </span>
+        DecoSistemas
+      </a>
+
+      {/* LINKS DESKTOP */}
+      <ul className="hidden md:flex items-center gap-8 text-sm text-white/75">
+        {["Inicio", "Beneficios", "Planes", "Galería", "FAQ", "Contacto"].map((item) => (
+          <li key={item}>
+            <a
+              href={`#${item.toLowerCase()}`}
+              className="hover:text-white transition-colors duration-200 relative group"
+            >
+              {item}
+              <span className="absolute left-0 bottom-0 w-0 h-[2px] bg-gradient-to-r from-[#00BFFF] to-[#FF2ED1] transition-all duration-300 group-hover:w-full" />
+            </a>
+          </li>
+        ))}
+      </ul>
+
+      {/* BOTÓN HAMBURGUESA (se oculta cuando el menú está abierto) */}
+      <button
+        aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"}
+        onClick={() => setMenuOpen((v) => !v)}
+        className={`relative md:hidden w-11 h-11 grid place-items-center rounded-xl 
+                    border border-white/10 bg-[#10121C] hover:bg-[#141827] active:scale-95
+                    transition-all duration-300 shadow-[0_0_12px_rgba(0,0,0,0.3)]
+                    ${menuOpen ? "opacity-0 pointer-events-none" : ""}`}
+      >
+        <div className="relative w-6 h-5">
+          <span className={`absolute h-[2px] w-full bg-white rounded-full left-0 transition-all duration-300 ${menuOpen ? "rotate-45 top-1/2" : "top-0"}`} />
+          <span className={`absolute h-[2px] w-full bg-white rounded-full left-0 transition-all duration-300 ${menuOpen ? "opacity-0" : "top-1/2 -translate-y-1/2"}`} />
+          <span className={`absolute h-[2px] w-full bg-white rounded-full left-0 transition-all duration-300 ${menuOpen ? "-rotate-45 top-1/2" : "bottom-0"}`} />
+        </div>
       </button>
     </div>
+  </div>
 
-    {/* 🌌 MENÚ DESPLEGABLE MÓVIL */}
-    <motion.div
-      initial={{ x: "100%" }}
-      animate={{ x: menuOpen ? "0%" : "100%" }}
-      transition={{ type: "spring", stiffness: 80, damping: 15 }}
-      className="fixed top-0 right-0 w-[80%] h-screen bg-[#080014]/95 backdrop-blur-2xl border-l border-cyan-500/20 shadow-[0_0_40px_rgba(0,191,255,0.3)] flex flex-col items-center justify-center space-y-10 text-lg uppercase font-semibold tracking-wider z-50"
-    >
-      {["Inicio", "Esports", "Noticias", "Club", "Studios", "Tienda"].map((link, i) => (
-        <motion.a
-          key={link}
-          href="#"
-          initial={{ opacity: 0, x: 50 }}
-          animate={{ opacity: menuOpen ? 1 : 0, x: menuOpen ? 0 : 50 }}
-          transition={{ delay: i * 0.1, duration: 0.4 }}
-          className="text-gray-300 hover:text-cyan-300 relative group"
+  {/* OVERLAY / MENÚ MÓVIL */}
+  <AnimatePresence>
+    {menuOpen && (
+      <motion.div
+        key="mobileMenu"
+        initial={{ opacity: 0, y: -20 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -10 }}
+        transition={{ duration: 0.28, ease: "easeOut" }}
+        className="fixed inset-0 z-[60] md:hidden bg-[#070A12]"
+        role="dialog"
+        aria-modal="true"
+      >
+        {/* Botón Cerrar fijo (siempre visible, respeta safe-area) */}
+        <button
+          onClick={() => setMenuOpen(false)}
+          aria-label="Cerrar menú"
+          className="fixed w-11 h-11 grid place-items-center rounded-xl
+                     border border-white/15 bg-[#10121C] text-white
+                     hover:bg-[#161B2A] active:scale-95 transition
+                     shadow-[0_0_12px_rgba(0,0,0,0.35)]"
+          style={{
+            top: "calc(env(safe-area-inset-top, 0px) + 12px)",
+            right: "calc(env(safe-area-inset-right, 0px) + 12px)",
+            zIndex: 70,
+          }}
         >
-          {link}
-          <span className="absolute bottom-0 left-0 w-0 h-[2px] bg-gradient-to-r from-cyan-400 to-purple-500 group-hover:w-full transition-all duration-300" />
-        </motion.a>
-      ))}
-
-      {/* 💎 Redes sociales */}
-      <div className="flex gap-6 mt-10">
-        {[
-          { icon: "fa-brands fa-instagram", color: "text-pink-400" },
-          { icon: "fa-brands fa-twitter", color: "text-cyan-400" },
-          { icon: "fa-brands fa-twitch", color: "text-purple-400" },
-        ].map((s, i) => (
-          <motion.i
-            key={i}
-            className={`${s.icon} ${s.color} text-2xl hover:scale-125 transition-transform duration-300`}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: menuOpen ? 1 : 0, y: menuOpen ? 0 : 20 }}
-            transition={{ delay: 0.5 + i * 0.1 }}
-          />
-        ))}
-      </div>
-    </motion.div>
-  </header>
-)}
-
-
-
-
-{/* 🌌 HERO VORTEX BEYOND - Ultra Visual */}
-<header className="relative flex flex-col items-center justify-center overflow-hidden text-white pt-40 md:pt-48 pb-32 mt-10 select-none">
-
-  {/* ✨ Capa base - Gradientes dinámicos + movimiento parallax */}
-  <div className="absolute inset-0 bg-gradient-to-br from-[#040406] via-[#070A13] to-[#0B0016]">
-    <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(0,255,255,0.1),transparent_70%),radial-gradient(circle_at_70%_80%,rgba(255,0,255,0.1),transparent_70%)] blur-3xl animate-pulse-slow"></div>
-  </div>
-
-  {/* 🌀 Círculo de energía central */}
-  <div className="absolute top-1/2 left-1/2 w-[1000px] h-[1000px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[conic-gradient(from_0deg,rgba(0,255,255,0.1),rgba(122,0,255,0.15),rgba(0,255,255,0.1))] animate-spin-slower blur-3xl opacity-60"></div>
-
-  {/* ✨ Partículas dinámicas con movimiento aleatorio */}
-  <div className="absolute inset-0 pointer-events-none">
-    {[...Array(25)].map((_, i) => (
-      <span
-        key={i}
-        className="absolute block w-[3px] h-[3px] bg-cyan-300 rounded-full animate-star"
-        style={{
-          top: `${Math.random() * 100}%`,
-          left: `${Math.random() * 100}%`,
-          animationDelay: `${Math.random() * 8}s`,
-          animationDuration: `${4 + Math.random() * 4}s`,
-          opacity: Math.random(),
-        }}
-      />
-    ))}
-  </div>
-
-  {/* ⚡ Halo energético que sigue al mouse */}
-  <div id="vortex-halo" className="pointer-events-none absolute inset-0"></div>
-
-  {/* 🌠 Contenido principal */}
-  <div className="relative z-10 max-w-7xl w-full px-6 grid grid-cols-1 md:grid-cols-2 gap-16 items-center">
-
-    {/* 🧩 Lado izquierdo: texto + acciones */}
-    <div className="text-left space-y-8">
-      <div className="inline-flex items-center gap-3 bg-white/5 backdrop-blur-md border border-white/10 rounded-full px-5 py-2 shadow-lg hover:shadow-cyan-500/20 transition">
-        <span className="w-2 h-2 bg-cyan-400 rounded-full animate-ping"></span>
-        <span className="text-sm uppercase tracking-[0.2em] text-gray-300">Official</span>
-        <h2 className="font-bold text-cyan-300 tracking-wide">VORTEX ESPORTS</h2>
-      </div>
-
-      <h1 className="text-5xl md:text-7xl font-extrabold leading-tight tracking-tight">
-        <span className="block text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-violet-400 to-pink-500 bg-[length:300%_300%] animate-gradient-text drop-shadow-[0_0_40px_rgba(0,191,255,0.45)]">
-          El Núcleo del
-        </span>
-        <span className="block text-white animate-fade-up">Gaming Competitivo</span>
-      </h1>
-
-<p className="text-gray-300 max-w-md md:max-w-lg leading-relaxed text-lg animate-fade-in-slow">
-  Donde la precisión se encuentra con la estrategia.  
-  <span className="text-cyan-400 font-semibold">Vortex</span> redefine el juego competitivo en <span className="text-pink-400 font-semibold">VALORANT</span> con tecnología, reflejos y visión de futuro.  
-  Esto no es solo un equipo — es una fuerza digital imparable.
-</p>
-
-      <div className="flex flex-wrap gap-5 pt-4">
-        <button className="relative px-8 py-3 rounded-full border border-cyan-400 text-cyan-300 font-semibold overflow-hidden group transition-all duration-300 hover:scale-110 active:scale-95 shadow-[0_0_20px_rgba(0,191,255,0.3)]">
-          <span className="absolute inset-0 bg-cyan-400/20 translate-y-full group-hover:translate-y-0 transition-all duration-500"></span>
-          <span className="relative z-10">VER MÁS</span>
+          {/* X SVG clara */}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
         </button>
 
-        <button className="relative px-8 py-3 rounded-full bg-gradient-to-r from-[#7A00FF] via-[#5700E0] to-[#00BFFF] text-white font-semibold shadow-[0_0_30px_rgba(122,0,255,0.5)] hover:brightness-125 hover:scale-110 active:scale-95 transition-all duration-300">
-          <span className="relative z-10">UNIRSE AL CLUB</span>
-        </button>
-      </div>
-
-      {/* 🧠 Stats cards con glow dinámico */}
-      <div className="mt-12 flex flex-wrap gap-6 text-sm text-gray-300">
-        {[
-          { tag: "TSM", title: "Próximo Match", desc: "VS RED RAZE — 12:00 UTC", glow: "from-cyan-400" },
-          { tag: "PR", title: "Última Victoria", desc: "Vortex Invitational", glow: "from-purple-400" },
-        ].map((card, i) => (
-          <div
-            key={i}
-            className={`relative group rounded-2xl p-5 flex items-center gap-4 bg-white/5 backdrop-blur-md border border-white/10 hover:scale-105 hover:shadow-[0_0_25px_rgba(0,191,255,0.3)] transition-all duration-300`}
-          >
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg bg-gradient-to-br ${card.glow} to-transparent text-white group-hover:rotate-[360deg] transition-transform duration-700`}>
-              {card.tag}
-            </div>
-            <div>
-              <div className="font-semibold">{card.title}</div>
-              <div className="text-xs text-gray-400">{card.desc}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-
-    {/* 💫 Imagen lateral animada con reflejo */}
-    <div className="relative flex justify-center group">
-      <div className="relative overflow-hidden rounded-3xl border border-white/10 shadow-[0_0_60px_rgba(0,191,255,0.3)] transition-transform duration-700 group-hover:scale-[1.05] group-hover:rotate-[1deg]">
-        <img
-          src="https://i.postimg.cc/qqtcdyR0/Airbrush-BG-CHANGER-1760213274746.png"
-          alt="Vortex Character"
-          className="w-[420px] h-[560px] object-cover transition-transform duration-[2000ms] group-hover:scale-110"
-        />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(0,191,255,0.2),transparent_70%)] blur-2xl animate-pulse-slow"></div>
-      </div>
-      <div className="absolute -bottom-12 -right-12 w-72 h-72 bg-[radial-gradient(circle,rgba(122,0,255,0.25),transparent_70%)] blur-3xl animate-pulse-slow"></div>
-    </div>
-
-  </div>
-</header>
-
-
-
-<HighlightsShowcase />
-
-
-{/* SECTION: GALERÍA — Desktop + Móvil/Tablet */}
-<section id="galeria" className="relative bg-[#05010a] text-white overflow-hidden selection:bg-purple-500/30">
-
-  {/* -------------------- VERSIÓN DESKTOP -------------------- */}
-  <div className="hidden md:block h-auto relative">
-    {/* TÍTULO FIJO */}
-    <div className="sticky top-0 pt-24 pb-8 z-10 bg-[#05010a]/80 backdrop-blur-md">
-      <h2 className="text-3xl font-semibold tracking-wide text-white pl-8 flex items-center gap-3">
-        <span className="text-purple-500 text-3xl animate-pulse">{'>'}</span> Galería
-      </h2>
-      <p className="text-gray-400 mt-1 text-sm pl-8">
-        Momentos capturados, emociones reales. <span className="text-purple-400">Desliza o usa las flechas →</span>
-      </p>
-    </div>
-
-    {/* Contenedor de imágenes (Desktop GSAP Scroll) */}
-    <div className="relative">
-      <div
-        ref={scrollContainer}
-        className="flex gap-8 px-12 py-12 w-max overflow-x-auto scrollbar-hide snap-x snap-mandatory scroll-smooth touch-pan-x md:cursor-grab md:active:cursor-grabbing"
-      >
-        {[
-          { src: "/images/galeria1.jpg", title: "Torneo LATAM" },
-          { src: "/images/galeria2.jpg", title: "Entrenamiento" },
-          { src: "/images/galeria3.jpg", title: "Finales 2025" },
-          { src: "/images/galeria4.jpg", title: "Team Meeting" },
-          { src: "/images/galeria5.jpg", title: "Fan Event" },
-          { src: "/images/galeria6.jpg", title: "Media Day 2" },
-          { src: "/images/galeria7.jpg", title: "Media Day 3" },
-        ].map((item, index) => (
-          <div key={index} className="group galeria-card relative flex-shrink-0 w-[360px] h-[460px] rounded-2xl overflow-hidden snap-center backdrop-blur-sm border border-purple-500/10 shadow-[0_0_40px_#7a00ff40] transition-all duration-500 ease-out hover:scale-[1.05] hover:shadow-[0_0_60px_#7a00ff80] hover:rotate-[1deg] hover:-rotate-[1deg] md:w-[360px] md:h-[460px] sm:w-[280px] sm:h-[360px]">
-            <div className="relative w-full h-full overflow-hidden perspective-1000">
-              <img src={item.src} alt={item.title} className="w-full h-full object-cover scale-105 group-hover:scale-110 transition-transform duration-[1200ms] ease-out" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#05010a]/90 via-transparent to-transparent opacity-80"></div>
-            </div>
-            <div className="absolute bottom-0 left-0 w-full flex flex-col items-center justify-center text-center pb-6 translate-y-4 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-500 ease-out">
-              <img src="/logosinnombre.png" alt="Logo" className="w-16 h-16 drop-shadow-[0_0_25px_rgba(122,0,255,0.8)] mb-2 animate-float" />
-              <h3 className="text-lg font-semibold text-white tracking-wider drop-shadow-[0_0_15px_rgba(255,255,255,0.6)]">{item.title}</h3>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  </div>
-
-  {/* -------------------- VERSIÓN MÓVIL/TABLET -------------------- */}
-  <div className="block md:hidden h-auto relative">
-    {/* TÍTULO */}
-    <div className="pt-24 pb-8 z-10 px-6">
-      <h2 className="text-3xl font-semibold tracking-wide text-white flex items-center gap-3">
-        <span className="text-purple-500 text-3xl animate-pulse">{'>'}</span> Galería
-      </h2>
-      <p className="text-gray-400 mt-1 text-sm">
-        Momentos capturados, emociones reales. <span className="text-purple-400">Desliza hacia los lados</span>
-      </p>
-    </div>
-
-    {/* Contenedor deslizable con scroll-snap */}
-    <div className="relative px-4">
-      <div className="flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth touch-pan-x py-6 scrollbar-hide">
-        {[
-          { src: "/images/galeria1.jpg", title: "Torneo LATAM" },
-          { src: "/images/galeria2.jpg", title: "Entrenamiento" },
-          { src: "/images/galeria3.jpg", title: "Finales 2025" },
-          { src: "/images/galeria4.jpg", title: "Team Meeting" },
-          { src: "/images/galeria5.jpg", title: "Fan Event" },
-          { src: "/images/galeria6.jpg", title: "Media Day 2" },
-          { src: "/images/galeria7.jpg", title: "Media Day 3" },
-        ].map((item, index) => (
-          <div key={index} className="flex-shrink-0 w-72 h-96 snap-center rounded-2xl overflow-hidden relative">
-            <img src={item.src} alt={item.title} className="w-full h-full object-cover rounded-2xl" />
-            <div className="absolute bottom-0 left-0 w-full bg-gradient-to-t from-[#05010a]/80 via-transparent to-transparent px-3 py-2">
-              <h3 className="text-sm text-white font-semibold">{item.title}</h3>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  </div>
-
-</section>
-
-
-{/* 🌌 SECTION: NOTICIAS */}
-<section className="reveal container mx-auto px-6 py-20">
-  {/* 🔹 Título principal */}
-  <div className="max-w-7xl mx-auto mb-12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-    <div>
-      <h2 className="text-4xl md:text-5xl font-semibold tracking-wide text-white flex items-center gap-3">
-        <span className="text-purple-500 text-3xl">{'>'}</span> Noticias
-      </h2>
-      <p className="text-gray-400 mt-2 text-sm md:text-base">
-        Las últimas novedades del equipo <span className="text-purple-400 font-semibold">Vortex Esports</span>.
-      </p>
-    </div>
-    <a className="glass text-sm uppercase text-gray-300 px-5 py-2 rounded-full hover:scale-105 hover:text-white transition-all duration-300">
-      Todas las noticias
-    </a>
-  </div>
-
-  {/* 📰 Grid de Cards */}
-  <div className="max-w-7xl mx-auto grid lg:grid-cols-3 md:grid-cols-2 grid-cols-1 gap-10">
-    {[
-      {
-        id: 1,
-        title: "Vortex domina el torneo nacional de VALORANT 🏆",
-        desc: "Una actuación impecable lleva a Vortex a la cima, consolidándose como uno de los mejores equipos del país.",
-        date: "Oct 10, 2025",
-        image: "https://admin.esports.gg/wp-content/uploads/2024/01/Patch_Notes_Highlights_8_0-1.jpg",
-      },
-      {
-        id: 2,
-        title: "Nuevo fichaje refuerza el roster principal 💥",
-        desc: "Con reflejos de acero y precisión quirúrgica, el nuevo Duelista promete revolucionar el meta del equipo.",
-        date: "Oct 07, 2025",
-        image: "https://cdn.images.express.co.uk/img/dynamic/143/1200x712/4898567.jpg",
-      },
-      {
-        id: 3,
-        title: "Entrenamientos de alto rendimiento en Chile 🇨🇱",
-        desc: "El equipo viaja al sur para un bootcamp intensivo con los mejores coaches de la escena profesional.",
-        date: "Oct 03, 2025",
-        image: "https://news.codashop.com/ph/wp-content/uploads/sites/5/2023/08/Champions-2023-Bundle.jpg",
-      },
-    ].map((news) => (
-      <div
-        key={news.id}
-        className="group glass rounded-2xl overflow-hidden border border-white/10 transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_0_30px_rgba(168,85,247,0.3)]"
-      >
-        {/* 🖼 Imagen principal */}
-        <div className="relative overflow-hidden">
-          <img
-            src={news.image}
-            alt={news.title}
-            className="w-full h-64 object-cover transition-transform duration-[1500ms] group-hover:scale-110 brightness-[0.9]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-70"></div>
-        </div>
-
-        {/* 📄 Contenido */}
-        <div className="p-6 flex flex-col gap-3">
-          <h3 className="text-xl font-semibold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 via-cyan-400 to-pink-400 group-hover:scale-[1.03] transition-transform duration-300">
-            {news.title}
-          </h3>
-          <p className="text-gray-300 text-sm leading-relaxed">{news.desc}</p>
-        </div>
-
-        {/* 📅 Footer */}
-        <div className="px-6 pb-5 mt-auto flex items-center justify-between text-sm text-gray-400 border-t border-white/10 pt-4">
-          <span className="flex items-center gap-1">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-4 h-4 text-purple-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
+        {/* Lista de enlaces con animación y scroll interno si hiciera falta */}
+        <motion.ul
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ delay: 0.05, duration: 0.3, ease: "easeOut" }}
+          className="pt-[82px] pb-10 h-full overflow-y-auto
+                     flex flex-col items-center gap-8 text-xl font-semibold"
+        >
+          {["Inicio", "Beneficios", "Planes", "Galería", "FAQ", "Contacto"].map((item, i) => (
+            <motion.li
+              key={item}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.05 + i * 0.06 }}
             >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10m-11 6h12a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-            </svg>
-            {news.date}
-          </span>
-          <a className="glass px-4 py-2 rounded-full text-xs text-gray-200 hover:bg-purple-500/20 hover:text-white transition-all duration-300">
-            Leer
-          </a>
-        </div>
-      </div>
-    ))}
+              <a
+                href={`#${item.toLowerCase()}`}
+                onClick={() => setMenuOpen(false)}
+                className="text-white/90 hover:text-[#00BFFF] transition-colors duration-300 relative group"
+              >
+                {item}
+                <span className="absolute left-0 bottom-0 w-0 h-[2px] bg-gradient-to-r from-[#00BFFF] to-[#FF2ED1] transition-all duration-300 group-hover:w-full" />
+              </a>
+            </motion.li>
+          ))}
+
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.5 }}
+            className="mt-auto flex items-center gap-3 text-sm text-white/60"
+          >
+            <span className="inline-block h-2 w-2 rounded-full bg-[#00BFFF] animate-pulse" />
+            <span>© {new Date().getFullYear()} DecoSistemas</span>
+          </motion.div>
+        </motion.ul>
+      </motion.div>
+    )}
+  </AnimatePresence>
+</nav>
+
+{/* HERO – objeto 3D transparente, fluido y sin lag */}
+<section
+  id="inicio"
+  ref={heroRef}
+  className="pt-24 sm:pt-28 md:pt-32 min-h-[90vh] grid place-items-center relative overflow-hidden"
+>
+  {/* Fondo suave */}
+  <motion.div
+    initial={{ opacity: 0, scale: 1.04 }}
+    animate={{ opacity: 1, scale: 1 }}
+    transition={{ duration: 1.0 }}
+    className="absolute inset-0"
+    aria-hidden
+  >
+    <div className="absolute -top-24 -left-20 w-[36rem] h-[36rem] rounded-full blur-[110px] opacity-35 bg-[conic-gradient(from_90deg_at_50%_50%,#00BFFF26,#FF2ED126,#00BFFF26)]" />
+    <div className="absolute -bottom-24 -right-16 w-[32rem] h-[32rem] rounded-full blur-[100px] opacity-30 bg-[radial-gradient(circle_at_50%_50%,#FF2ED133,transparent_60%)]" />
+  </motion.div>
+
+  {/* Contenido principal */}
+  <div className="relative z-10 max-w-5xl w-full px-4 text-center">
+    {/* Título */}
+    <Reveal dir="down">
+      <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold leading-tight mb-4">
+        <span className="block text-transparent bg-clip-text bg-gradient-to-r from-[#00BFFF] to-[#FF2ED1] drop-shadow-[0_0_25px_rgba(0,191,255,.35)]">
+          EL FUTURO DEL ENTRETENIMIENTO
+        </span>
+        <span className="text-white/95 block mt-2">DECOSISTEMAS</span>
+      </h1>
+    </Reveal>
+
+    {/* Subtítulo */}
+    <Reveal dir="down" delay={0.1}>
+      <p className="text-white/80 max-w-2xl mx-auto mb-10 text-base sm:text-lg">
+        Disfruta una experiencia impecable en cualquier dispositivo con TV y streaming de alta calidad.
+      </p>
+    </Reveal>
+
+    {/* Imagen/objeto flotante */}
+    {(() => {
+      const localHeroRef = heroRef;
+      const { scrollYProgress } = useScroll({
+        target: localHeroRef,
+        offset: ["start start", "end start"],
+      });
+      const heroY = useTransform(scrollYProgress, [0, 1], [0, -120]);
+      const ySmooth = useSpring(heroY, {
+        stiffness: 180,
+        damping: 24,
+        mass: 0.6,
+      });
+
+      return (
+        <motion.div
+          style={{ y: ySmooth }}
+          className="
+            mx-auto relative
+            w-[70%] sm:w-[54%] md:w-[42%] lg:w-[34%] xl:w-[30%]
+            will-change-transform group
+          "
+        >
+          {/* Glow ligero */}
+          <div
+            aria-hidden
+            className="
+              absolute -inset-6 rounded-[28px] opacity-60 blur-2xl pointer-events-none
+              bg-[radial-gradient(50%_50%_at_50%_50%,rgba(0,191,255,.35)_0%,rgba(255,46,209,.28)_40%,transparent_72%)]
+              transition-opacity duration-300
+              group-hover:opacity-80
+            "
+          />
+
+          <img
+            src="/images/hero-neon.png" /* debe tener fondo transparente */
+            alt="Escena futurista DecoSistemas"
+            draggable={false}
+            decoding="async"
+            fetchpriority="high"
+            className="
+              block w-full h-auto select-none pointer-events-none
+              [transform:translateZ(0)] will-change-transform
+              transition-transform duration-200
+              group-hover:scale-[1.03]
+            "
+          />
+        </motion.div>
+      );
+    })()}
+
+    {/* Flecha visual — NO funcional */}
+    <motion.div
+      className="mt-8 sm:mt-10 flex flex-col items-center gap-2 text-white/70 select-none"
+      animate={{ y: [0, 6, 0] }}
+      transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+    >
+      <span className="text-xs sm:text-sm font-medium tracking-wider uppercase">
+        Desliza
+      </span>
+      <span
+        className="grid place-items-center w-10 h-10 rounded-full border border-white/20
+                   bg-white/5 backdrop-blur-md shadow-[0_0_15px_rgba(255,255,255,0.08)]"
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className="opacity-90"
+        >
+          <path
+            d="M12 5v14M12 19l-5-5M12 19l5-5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+    </motion.div>
   </div>
 </section>
 
 
-      {/* Footer */}
-      <footer className="py-10 bg-gradient-to-t from-black via-[#120018]/20 to-transparent">
-        <div className="container mx-auto px-6 text-center text-gray-400">
-          <div className="mb-6">
-            <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-              <div>© {new Date().getFullYear()} VORTEX ESPORTS • All Rights Reserved</div>
-              <div className="flex items-center gap-4">
-                <img src="/logo.png" alt="logo" className="w-12 h-12 object-contain" />
-                <div className="flex gap-3">
-                  {["D","T","X"].map(i => (
-                    <a key={i} className="glass w-10 h-10 rounded-full flex items-center justify-center">{i}</a>
-                  ))}
-                </div>
-              </div>
-            </div>
+      {/* BENEFICIOS */}
+      <section id="beneficios" className="py-20 sm:py-24 text-center relative">
+        <Reveal dir="down" once><h2 className="text-3xl sm:text-4xl font-bold mb-10 sm:mb-14">Beneficios</h2></Reveal>
+        <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8 px-4 sm:px-6">
+          {benefits.map((b, i) => (
+            <Reveal key={b.t} dir={i % 2 === 0 ? "left" : "right"} delay={i * 0.06}>
+              <motion.div className={`${glass} p-6 sm:p-8 rounded-3xl shadow-[0_0_25px_rgba(0,191,255,.2)] group relative`} whileHover={{ scale: 1.04, y: -4 }}>
+                <div className="text-4xl sm:text-5xl mb-3">{b.i}</div>
+                <h3 className="font-semibold text-lg mb-2">{b.t}</h3>
+                <p className="text-white/70 text-sm sm:text-base">{b.d}</p>
+                <div className="absolute inset-0 rounded-3xl opacity-0 group-hover:opacity-100 transition-all duration-300 bg-[radial-gradient(50%_60%_at_50%_0%,rgba(0,191,255,.15),transparent_70%)]" />
+              </motion.div>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+{/* ⚡ PLAN ÚNICO / ACCESO PREMIUM ⚡ */}
+<section
+  id="planes"
+  className="relative py-28 sm:py-32 bg-gradient-to-b from-[#040714] via-[#0A0D1F] to-[#050510] text-center overflow-hidden"
+>
+  {/* ✨ FONDO ANIMADO DE LUZ Y PARTÍCULAS */}
+  <div className="absolute inset-0 pointer-events-none">
+    <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(0,191,255,0.15),transparent_70%)] animate-pulse"></div>
+    <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_80%,rgba(255,46,209,0.12),transparent_70%)] animate-pulse delay-700"></div>
+    <div className="absolute w-[120vw] h-[120vh] top-[-10%] left-[-10%] bg-[conic-gradient(from_0deg,rgba(255,46,209,0.05),rgba(0,191,255,0.05),transparent_40%)] animate-spin-slow"></div>
+  </div>
+
+  {/* 💎 TÍTULO CENTRAL */}
+  <Reveal dir="down" once>
+    <h2 className="text-center text-4xl sm:text-5xl font-extrabold leading-tight text-white mb-6">
+      Acceso Único y Eterno
+    </h2>
+    <p className="text-center text-white/70 max-w-2xl mx-auto mb-16 text-base sm:text-lg leading-relaxed px-6">
+      Obtén tu sistema una sola vez y disfruta contenido sin límites, con soporte 24/7, canales en HD/4K y una tecnología optimizada para ofrecer la mejor experiencia visual posible.
+    </p>
+  </Reveal>
+
+  {/* 💫 TARJETAS */}
+  <div className="relative z-10 max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-10 px-6">
+    {plans.map((p, i) => (
+      <Reveal key={p.name} dir={i % 2 === 0 ? "left" : "right"}>
+        <motion.div
+          className={`relative p-10 rounded-3xl border border-white/10 bg-white/5 backdrop-blur-2xl overflow-hidden group transition-all duration-500 hover:shadow-[0_0_50px_rgba(0,191,255,0.4)] hover:-translate-y-3`}
+          whileHover={{ scale: 1.05 }}
+        >
+          {/* 🌈 LUZ ANIMADA DE FONDO */}
+          <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-700">
+            <div className="absolute inset-0 bg-gradient-to-br from-[#00BFFF]/30 via-transparent to-[#FF2ED1]/30 blur-3xl"></div>
           </div>
 
-          <div className="text-xs text-gray-500">Sponsors: Logitech • HTC • Twitch • GEICO • HyperX</div>
+          <h3 className="text-3xl font-bold mb-4 text-white">{p.name}</h3>
+
+          {/* 💰 PRECIO FORMATEADO */}
+          <p className="text-5xl sm:text-6xl font-extrabold mb-6 bg-clip-text text-transparent bg-gradient-to-r from-[#00BFFF] to-[#FF2ED1] drop-shadow-[0_0_10px_rgba(255,255,255,0.2)]">
+            ${p.price.toLocaleString("es-CL")}
+          </p>
+
+          <ul className="space-y-3 text-white/80 text-sm sm:text-base text-left leading-relaxed">
+            {p.features.map((f) => (
+              <li key={f} className="flex items-start gap-3">
+                <span className="text-[#00BFFF] mt-0.5">✔</span>
+                {f}
+              </li>
+            ))}
+          </ul>
+
+          {/* 🚀 BOTÓN FUNCIONAL */}
+          <motion.a
+            href={p.link || "#contacto"}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="relative mt-10 block w-full py-3.5 sm:py-4 font-semibold rounded-xl text-white bg-gradient-to-r from-[#00BFFF] to-[#FF2ED1] hover:brightness-110 active:scale-[0.98] transition-transform duration-300 shadow-[0_0_25px_rgba(255,46,209,0.3)]"
+            whileHover={{ y: -3 }}
+          >
+            Obtener acceso
+          </motion.a>
+
+          {/* 💫 REFLEJO ANIMADO */}
+          <div className="absolute -top-1 -left-1 w-full h-[2px] bg-gradient-to-r from-transparent via-[#00BFFF] to-transparent opacity-40 animate-glow-line"></div>
+        </motion.div>
+      </Reveal>
+    ))}
+  </div>
+
+  {/* ✨ EFECTO LUZ INFERIOR */}
+  <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-[#FF2ED1]/10 via-transparent to-transparent pointer-events-none"></div>
+</section>
+
+
+
+{/* GALERÍA • premium (tamaño tipo KRÜ) con animación de entrada/salida sin hooks */}
+<section id="galería" className="py-20 sm:py-24 relative overflow-hidden">
+  {/* fondo suave */}
+  <div aria-hidden className="pointer-events-none absolute inset-0 opacity-50">
+    <div className="absolute -top-32 -left-24 w-[38rem] h-[38rem] rounded-full blur-[120px] bg-[conic-gradient(from_90deg_at_50%_50%,#00BFFF22,#FF2ED122,#00BFFF22)]"/>
+    <div className="absolute -bottom-32 -right-24 w-[36rem] h-[36rem] rounded-full blur-[120px] bg-[radial-gradient(circle_at_50%_50%,#FF2ED133,transparent_60%)]"/>
+  </div>
+
+  <Reveal dir="down" once>
+    <h2 className="text-center text-3xl sm:text-4xl font-extrabold leading-tight">
+      Galería
+    </h2>
+    <p className="text-center text-white/70 mt-2 mb-10 sm:mb-12">
+      Desliza lateralmente en el móvil o usa las flechas. Toca una imagen para verla en grande.
+    </p>
+  </Reveal>
+
+  {(() => {
+    const items = [
+      { src: "/images/streaming.jpg", title: "Películas Full HD", tag: "4K" },
+      { src: "/images/deportes.jpg", title: "Deportes", tag: "Live" },
+      { src: "/images/series.jpg", title: "Series", tag: "HDR" },
+      { src: "/images/documentales.jpg", title: "Documentales", tag: "Dolby" },
+      { src: "/images/animaciones.jpg", title: "Animación", tag: "Kids" },
+    ];
+
+    const [lightbox, setLightbox] = React.useState(null);
+    const [progress, setProgress] = React.useState(0);
+    const railRef = React.useRef(null);
+
+    // progreso del scroll horizontal
+    React.useEffect(() => {
+      const el = railRef.current;
+      if (!el) return;
+      const onScroll = () => {
+        const p = el.scrollLeft / (el.scrollWidth - el.clientWidth || 1);
+        setProgress(Math.min(1, Math.max(0, p)));
+      };
+      el.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+      return () => el.removeEventListener("scroll", onScroll);
+    }, []);
+
+    const scrollByCards = (dir = 1) => {
+      const el = railRef.current;
+      if (!el) return;
+      const step = Math.floor(el.clientWidth * 0.9);
+      el.scrollBy({ left: dir * step, behavior: "smooth" });
+    };
+
+    // tilt sutil en hover
+    const onMoveTilt = (e) => {
+      const card = e.currentTarget;
+      const r = card.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - 0.5;
+      const y = (e.clientY - r.top) / r.height - 0.5;
+      card.style.transform = `perspective(900px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg) translateY(-2px)`;
+    };
+    const onLeaveTilt = (e) => { e.currentTarget.style.transform = ""; };
+
+    return (
+      <>
+        {/* contenedor animado */}
+        <motion.div
+          className="relative mx-auto max-w-[1400px] px-4 sm:px-6"
+          initial={{ opacity: 0, y: 80 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ amount: 0.2, once: false }}
+          transition={{ duration: 0.6, ease: "easeOut" }}
+        >
+          {/* bordes fade */}
+          <div className="pointer-events-none absolute left-0 top-0 h-full w-10 sm:w-14 bg-gradient-to-r from-[#070812] to-transparent" />
+          <div className="pointer-events-none absolute right-0 top-0 h-full w-10 sm:w-14 bg-gradient-to-l from-[#070812] to-transparent" />
+
+          {/* rail */}
+          <div
+            ref={railRef}
+            className="flex gap-6 sm:gap-8 overflow-x-auto pb-6 snap-x snap-mandatory scroll-smooth select-none"
+            style={{ WebkitOverflowScrolling: "touch", scrollbarWidth: "none", msOverflowStyle: "none" }}
+          >
+            <style jsx>{`div::-webkit-scrollbar{display:none}`}</style>
+
+            {items.map((it, i) => (
+              <motion.figure
+                key={i}
+                className={`snap-center shrink-0 
+                            w-[86%] xs:w-[78%] 
+                            sm:w-[360px] md:w-[420px] lg:w-[480px] xl:w-[520px] 
+                            h-[68vh] md:h-[520px] 
+                            rounded-3xl overflow-hidden relative group
+                            bg-gradient-to-br from-white/10 to-white/[0.06] border border-white/10`}
+                whileHover={{ scale: 1.02 }}
+                onMouseMove={onMoveTilt}
+                onMouseLeave={onLeaveTilt}
+                initial={{ opacity: 0, scale: 0.9, y: 50 }}
+                whileInView={{ opacity: 1, scale: 1, y: 0 }}
+                viewport={{ amount: 0.2, once: false }}
+                transition={{ duration: 0.5, ease: "easeOut", delay: i * 0.05 }}
+              >
+                {/* marco neon animado */}
+                <div className="absolute inset-0 rounded-[inherit] pointer-events-none ring-1 ring-inset ring-white/10" />
+                <div
+                  className="absolute -inset-px rounded-[inherit] opacity-0 group-hover:opacity-100 transition
+                             bg-[conic-gradient(from_90deg_at_50%_50%,#00BFFF55,#FF2ED155,#00BFFF55)] blur-[10px]"
+                  aria-hidden
+                />
+                <img
+                  src={it.src}
+                  alt={it.title}
+                  className="w-full h-full object-cover"
+                  loading="lazy"
+                  draggable={false}
+                  onClick={() => setLightbox({ index: i })}
+                />
+
+                {/* capa superior */}
+                <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-black/60 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition" />
+                <figcaption className="absolute bottom-0 left-0 right-0 p-5 sm:p-6 flex items-center justify-between">
+                  <div>
+                    <p className="text-lg sm:text-xl font-semibold">{it.title}</p>
+                    <span className="inline-flex mt-1 px-3 py-0.5 rounded-full text-xs bg-white/10 border border-white/15">
+                      {it.tag}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setLightbox({ index: i })}
+                    className="pointer-events-auto rounded-xl px-4 py-2 text-sm font-medium bg-white/15 border border-white/20 hover:bg-white/25 transition"
+                  >
+                    Ver
+                  </button>
+                </figcaption>
+              </motion.figure>
+            ))}
+          </div>
+
+          {/* flechas */}
+          <div className="absolute inset-y-0 left-2 sm:left-3 flex items-center">
+            <button
+              onClick={() => scrollByCards(-1)}
+              aria-label="Anterior"
+              className="hidden sm:grid place-items-center w-12 h-12 rounded-2xl bg-white/10 border border-white/20 hover:bg-white/20 backdrop-blur-md"
+            >
+              ‹
+            </button>
+          </div>
+          <div className="absolute inset-y-0 right-2 sm:right-3 flex items-center">
+            <button
+              onClick={() => scrollByCards(1)}
+              aria-label="Siguiente"
+              className="hidden sm:grid place-items-center w-12 h-12 rounded-2xl bg-white/10 border border-white/20 hover:bg-white/20 backdrop-blur-md"
+            >
+              ›
+            </button>
+          </div>
+
+          {/* barra de progreso */}
+          <div className="mt-5 sm:mt-6 h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <motion.div
+              className="h-full rounded-full bg-gradient-to-r from-[#00BFFF] to-[#FF2ED1]"
+              style={{ width: `${progress * 100}%` }}
+            />
+          </div>
+        </motion.div>
+
+        {/* LIGHTBOX */}
+        <AnimatePresence>
+          {lightbox && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-sm grid place-items-center p-4"
+              onClick={() => setLightbox(null)}
+              tabIndex={-1}
+            >
+              <div className="relative w-full max-w-6xl">
+                <img
+                  src={items[lightbox.index].src}
+                  alt={items[lightbox.index].title}
+                  className="w-full max-h-[80vh] object-contain rounded-2xl border border-white/15"
+                />
+                <button
+                  onClick={(e) => { e.stopPropagation(); setLightbox(null); }}
+                  className="absolute top-4 right-4 px-4 py-2 rounded-xl bg-white/10 border border-white/20 hover:bg-white/20"
+                >
+                  ✕ Cerrar
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </>
+    );
+  })()}
+</section>
+
+
+
+
+      {/* FAQ */}
+      <section id="faq" className="py-20 sm:py-24 text-center">
+        <Reveal dir="down" once><h2 className="text-3xl sm:text-4xl font-bold mb-8 sm:mb-14">Preguntas frecuentes</h2></Reveal>
+        <div className="max-w-3xl mx-auto space-y-4 px-4 sm:px-6">
+          {faqs.map((f,i)=>(
+            <Reveal key={i} dir={i%2?"left":"right"}>
+              <motion.details className={`${glass} p-5 rounded-2xl text-left`}>
+                <summary className="font-semibold cursor-pointer text-lg select-none">{f.q}</summary>
+                <p className="mt-2 text-white/70 text-sm">{f.a}</p>
+              </motion.details>
+            </Reveal>
+          ))}
         </div>
+      </section>
+
+      {/* CONTACTO */}
+      <section id="contacto" className="py-20 sm:py-24 bg-[#0B0E1A]">
+        <Reveal dir="down" once><h2 className="text-3xl sm:text-4xl font-bold text-center mb-10 sm:mb-12">Contacto</h2></Reveal>
+        <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 px-4 sm:px-6">
+          <Reveal dir="left">
+            <form onSubmit={(e)=>{e.preventDefault(); alert("¡Mensaje enviado! Te responderemos pronto.");}} className={`${glass} rounded-3xl p-6 sm:p-8 space-y-4`}>
+              <input placeholder="Nombre" required className="w-full bg-white/5 border border-white/10 px-4 py-3 rounded-xl outline-none" />
+              <input type="email" placeholder="Correo" required className="w-full bg-white/5 border border-white/10 px-4 py-3 rounded-xl outline-none" />
+              <textarea placeholder="Mensaje" rows={4} className="w-full bg-white/5 border border-white/10 px-4 py-3 rounded-xl outline-none" />
+              <button className="w-full py-3 rounded-xl bg-gradient-to-r from-[#00BFFF] to-[#FF2ED1] font-semibold hover:brightness-110 transition">Enviar</button>
+            </form>
+          </Reveal>
+          <Reveal dir="right">
+            <div className={`${glass} rounded-3xl p-6 sm:p-8 text-sm text-white/80 space-y-3`}>
+              <h4 className="font-semibold text-lg text-white">Soporte</h4>
+              <p>📧 contacto@decosistemas.cl</p>
+              <p>📞 +56 9 1234 5678</p>
+              <p>📍 Valparaiso, Chile</p>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      <footer className="border-t border-white/10 py-8 text-center text-white/60 text-sm">
+        © {new Date().getFullYear()} DecoSistemas. Todos los derechos reservados.
       </footer>
-      </div>
+    </main>
   );
 }
