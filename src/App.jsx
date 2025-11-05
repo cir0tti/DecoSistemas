@@ -644,6 +644,45 @@ const faqs = [
 
 
 
+
+
+{/* BOTÓN FLOTANTE WHATSAPP */}
+<a
+  href="https://wa.me/56937321676?text=¡Hola! 👋 Estoy interesado en DecoSistemas y quiero más información sobre los planes disponibles."
+  target="_blank"
+  rel="noopener noreferrer"
+  aria-label="Chatea con DecoSistemas por WhatsApp"
+  className="fixed bottom-5 right-5 md:bottom-16 md:right-6 z-[70] 
+             group rounded-full p-3 sm:p-4 
+             bg-[#25D366] hover:bg-[#1EBE5A] 
+             shadow-[0_0_20px_rgba(37,211,102,0.4)] 
+             transition-all duration-300 ease-out 
+             active:scale-95"
+>
+  {/* LOGO SVG WHATSAPP */}
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="white"
+    viewBox="0 0 24 24"
+    width="28"
+    height="28"
+    className="sm:w-[32px] sm:h-[32px] drop-shadow-[0_0_8px_rgba(0,0,0,0.25)]"
+  >
+    <path d="M12 .5C5.73.5.5 5.73.5 12a11.4 11.4 0 001.55 5.76L.5 23.5l5.9-1.54A11.43 11.43 0 0012 23.5c6.27 0 11.5-5.23 11.5-11.5S18.27.5 12 .5zm0 20.88a9.36 9.36 0 01-4.77-1.31l-.34-.2-3.5.91.93-3.41-.22-.35a9.37 9.37 0 01-1.39-4.83A9.44 9.44 0 0112 2.56a9.43 9.43 0 019.44 9.44A9.43 9.43 0 0112 21.38zm5.36-6.97c-.3-.15-1.79-.88-2.07-.97s-.48-.15-.68.15-.78.97-.96 1.18-.36.22-.66.07a7.73 7.73 0 01-2.26-1.39 8.4 8.4 0 01-1.56-1.94c-.16-.28 0-.43.12-.58s.3-.36.45-.54.2-.3.3-.5a.52.52 0 000-.51c-.07-.15-.68-1.64-.93-2.24s-.5-.52-.68-.53h-.57a1.1 1.1 0 00-.78.36 3.28 3.28 0 00-1.04 2.45c0 1.44 1.04 2.83 1.18 3.03s2.06 3.14 5 4.39a16.62 16.62 0 001.65.61 4 4 0 001.83.11 3 3 0 001.97-1.37 2.41 2.41 0 00.17-1.38c-.06-.1-.26-.15-.56-.3z" />
+  </svg>
+
+  {/* TOOLTIP ANIMADO */}
+  <span className="absolute right-16 bottom-2 sm:bottom-3 text-sm sm:text-base px-3 py-1.5 rounded-xl 
+                   bg-white/10 border border-white/20 text-white/80 backdrop-blur-md 
+                   opacity-0 group-hover:opacity-100 translate-x-3 group-hover:translate-x-0 
+                   transition-all duration-300 shadow-[0_0_15px_rgba(255,255,255,0.1)]">
+    ¡Chatea con nosotros!
+  </span>
+</a>
+
+
+
+
       {/* FAQ */}
       <section id="faq" className="py-20 sm:py-24 text-center">
         <Reveal dir="down" once><h2 className="text-3xl sm:text-4xl font-bold mb-8 sm:mb-14">Preguntas frecuentes</h2></Reveal>
@@ -675,7 +714,7 @@ const faqs = [
             <div className={`${glass} rounded-3xl p-6 sm:p-8 text-sm text-white/80 space-y-3`}>
               <h4 className="font-semibold text-lg text-white">Soporte</h4>
               <p>📧 contacto@decosistemas.cl</p>
-              <p>📞 +56 9 1234 5678</p>
+              <p>📞 +56 9 3732 1676</p>
               <p>📍 Valparaiso, Chile</p>
             </div>
           </Reveal>
